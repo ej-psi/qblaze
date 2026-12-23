@@ -377,9 +377,11 @@ class Simulator:
             [(0, (0.7071067812+0j)), (2, (0-0.7071067812j))]
         """
 
-    def import_amplitudes_sparse(self, index_buffer: collections.abc.Buffer, amp_buffer: collections.abc.Buffer, /) -> None:
+    def import_amplitudes_sparse(self, sparse_state: collections.abc.Buffer, /) -> None:
         """
-        Import the state vector amplitudes from :code:`index_buffer`. Any existing state is discarded.
+        Import the state vector amplitudes from :code:`sparse_state`. Any existing state is discarded.
+        
+        sparse_state is an iterable with two arrays: [index_buffer, amp_buffer]
 
         The 'i'th element of amp_buffer is imported as the amplitude of the basis state
         corresponding to the  'i'th column of index_buffer.
@@ -388,16 +390,20 @@ class Simulator:
         If index_buffer is 2-dimensional, then each row contains higher bits of each basis index,
         shifted up by 64 bits per row.
 
-        Example:
-
-            >>> index_buf = numpy.array([[6, 3],      # bits 0-63 of each index
-                                         [0, 1]])     # bits 64-127 of each index
-            >>> amp_buf = numpy.array([0.7071067812, 0, -0.7071067812j])
-            >>> sim.import_amplitudes_sparse(index_buf, amp_buf)
+        Example (dict):
+            >>> sparse_state = {0x6: 0.7071067812, 0x10000000000000003: -0.7071067812j})
+            >>> sim._import_amplitudes_sparse([index_buf, amp_buf])
             >>> list(sim)
-            [(6, (0.7071067812+0j)), ((1 << 64) + 3, (0-0.7071067812j))]
+            [(6, (0.7071067812+0j)), (18446744073709551619, (0-0.7071067812j))]
 
-            # (which will actually print as:)
+        Example (arrays):
+            >>> index_buf = numpy.array([[6, 3],      # bits 0-63 of each index
+                                         [0, 1]],     # bits 64-127 of each index
+                                         dtype=numpy.uint64)
+            >>> amp_buf = numpy.array([0.7071067812, 0, -0.7071067812j])
+            >>> sparse_state = [index_buf, amp_buf]
+            >>> sim._import_amplitudes_sparse(sparse_state)
+            >>> list(sim)
             [(6, (0.7071067812+0j)), (18446744073709551619, (0-0.7071067812j))]
         """
 

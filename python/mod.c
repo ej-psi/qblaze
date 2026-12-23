@@ -925,7 +925,6 @@ static Py_ssize_t decode_uint64_buffer(PyObject *arg, Py_buffer *buf, bool writa
 		Py_FatalError("Requested buffer with PyBUF_FORMAT but format not set");
 	}
 
-	Py_ssize_t n;
 	if (!strcmp(buf->format, "L")) {
 		if (buf->itemsize != sizeof(uint64_t)) {
 			Py_FatalError("Buffer of uint64 has the wrong item size");
@@ -953,6 +952,70 @@ static Py_ssize_t decode_uint64_buffer(PyObject *arg, Py_buffer *buf, bool writa
 }
 
 static Py_ssize_t decode_sparse_buffers(PyObject *arg, Py_buffer *index_buf, Py_buffer *amp_buf, bool writable, size_t* index_buffer_depth) {
+	if (PyDict_Check(arg))
+	{
+		printf("at %d: It's a dict!\n", __LINE__);
+		PyObject *items = PyDict_Items(arg);
+		Py_ssize_t num_items = PyList_Size(items);
+		Py_ssize_t max_index_bytes = 0;
+		// First scan to see what our largest index value is.
+		for (Py_ssize_t i = 0; i < num_items; ++i)
+		{
+			PyObject *item = PyList_GetItemRef(items, i);
+			PyObject *i_obj = PyTuple_GetItem(item, 0);
+
+			if (PyLong_CheckExact(i_obj)) {
+				Py_ssize_t bytes = PyLong_AsNativeBytes(i_obj, NULL, 0, -1);
+				if (bytes < 0) {
+					PyErr_SetString(PyExc_TypeError, "Sparse state dict keys must be type int.");
+					return -1;
+				}
+				max_index_bytes = (bytes > max_index_bytes) ? bytes : max_index_bytes;
+			} else {
+				PyErr_SetString(PyExc_TypeError, "Sparse state dict keys must be type int.");
+				return -1;
+			}
+		}
+		// Everything checked out, so allocate the buffers.
+		printf("at %d: max_index_bytes %d\n", __LINE__, (int)max_index_bytes);
+		max_index_bytes = (max_index_bytes + 7) & ~(Py_ssize_t)7; // make them full uint64s
+		Py_ssize_t num_index_64s = max_index_bytes / sizeof(uint64_t);
+		printf("at %d: max_index_bytes %d\n", __LINE__, (int)max_index_bytes);
+		Py_complex* amps = (Py_complex*)malloc(num_items * sizeof(Py_complex));
+		uint64_t* indices = (uint64_t*)malloc(num_items * max_index_bytes);
+		uint64_t* index_holder = (uint64_t*)malloc(max_index_bytes);
+
+		for (Py_ssize_t i = 0; i < num_items; ++i)
+		{
+			PyObject *item = PyList_GetItemRef(items, i);
+			PyObject *i_obj = PyTuple_GetItem(item, 0);
+			PyObject *a_obj = PyTuple_GetItem(item, 1);
+
+			if (PyComplex_CheckExact(a_obj)) {
+				amps[i] = PyComplex_AsCComplex(a_obj);
+				printf("at %d: a_val %f, %f\n", __LINE__, amps[i].real, amps[i].imag);
+			} else if (PyFloat_CheckExact(a_obj)) {
+				amps[i].real = PyFloat_AsDouble(a_obj);
+				amps[i].imag = 0.0;
+				printf("at %d: a_val %f\n", __LINE__, amps[i].real);
+			} else {
+				PyErr_SetString(PyExc_TypeError, "Sparse state dict keys must be type float or complex.");
+				return -1;
+			}
+
+			if (PyLong_CheckExact(i_obj)) {
+				Py_ssize_t bytes = PyLong_AsNativeBytes(i_obj, index_holder, sizeof(index_holder), -1);
+				uint64_t* dest = indices + i;
+				for (Py_ssize_t j = 0; j < num_index_64s; ++j) {
+					dest[i] = index_holder[j];
+					dest += num_items;
+				}
+			} else {
+				PyErr_SetString(PyExc_TypeError, "Sparse state dict keys must be type int.");
+				return -1;
+			}
+		}
+	}
 	if (!PyList_Check(arg) || PyList_Size(arg) != 2)
 	{
 		PyErr_SetString(PyExc_TypeError, "Expected sparse list of format [[indices], [amps]]");
@@ -1003,6 +1066,7 @@ static PyObject *Simulator_import_amplitudes_sparse(PyObject *o, PyObject *arg) 
 	Py_buffer index_buf;
 	Py_buffer amp_buf;
 	size_t index_buffer_depth = 1;
+	// @@@@@@@ decode dict
 	Py_ssize_t n = decode_sparse_buffers(arg, &index_buf, &amp_buf, false, &index_buffer_depth);
 	if (n < 0) return NULL;
 	int r;

@@ -48,10 +48,26 @@ def _sparse_state_dict_to_numpy(sparse_state):
     amp_buf = numpy.array(list(sparse_state.values()), dtype=numpy.complex128)
     return [index_buf,amp_buf]
 
-@pytest.mark.parametrize("values", TESTS_SPARSE)
-def test_import_sparse(values):
+@pytest.mark.parametrize("sparse_state", TESTS_SPARSE)
+def test_import_sparse(sparse_state):
     sim = qblaze.Simulator()
-    values_np_format = _sparse_state_dict_to_numpy(values)
-    sim.import_amplitudes_sparse(values_np_format)
+    sim.import_amplitudes_sparse(sparse_state)
     sim.flush()
-    assert dict(sim) == values
+    actual = dict(sim)
+    assert actual == sparse_state
+
+    # Push a sparse dict
+    # Now, let's try pushing the sparse output back in, and getting it back out.
+    sim.import_amplitudes_sparse(actual)
+    sim.flush()
+    actual2 = dict(sim)
+    assert actual2 == sparse_state
+
+    # Push a sparse array
+    # Now, let's try pushing the sparse output back in as an array, and getting it back out.
+    values_np_format3 = _sparse_state_dict_to_numpy(actual)
+    sim.import_amplitudes_sparse(values_np_format2)
+    sim.flush()
+    actual3 = dict(sim)
+    assert actual3 == sparse_state
+
